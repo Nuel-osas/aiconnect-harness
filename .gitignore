@@ -1,0 +1,9 @@
+node_modules/
+logs/
+.env
+.env.*
+# The pinned SDK checkout is rebuilt from vendor/PIN.md; only the packed tarball is kept.
+vendor/aiconnect/
+# Planning notes, not part of the harness.
+reports/
+research_notes/

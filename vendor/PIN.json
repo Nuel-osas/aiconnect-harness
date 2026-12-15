@@ -1,0 +1,10 @@
+{
+  "package": "@tensorpass/aiconnect",
+  "version": "0.1.24",
+  "repo": "https://github.com/tensorpass/aiconnect",
+  "commit": "3ffa613477a9fa80b58c49cf6172a3db1b0aa5fb",
+  "tarball": "vendor/packs/tensorpass-aiconnect-0.1.24-3ffa613.tgz",
+  "sha256": "ea376b0aa001a312d0045ad5c82a45d3de287e59c93353b7f48f90e24ce6fa09",
+  "built": "2026-12-15 with Node 26.4.0 and npm 11.17.0: npm ci --ignore-scripts at the repo root, npm run build in packages/core, npm pack packages/core",
+  "note": "npm latest was 0.1.23 on 2026-12-15; 0.1.24 was unpublished then. origin/main at a823dbc that day changed only the README after 3ffa613, so the SDK code here equals main of 2026-12-15."
+}
