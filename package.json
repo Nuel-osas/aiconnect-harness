@@ -13,7 +13,9 @@
     "smoke": "node src/smoke.ts",
     "live": "node src/live.ts",
     "test": "node --test --test-timeout=30000 \"test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "matrix": "node src/run.ts",
+    "reference": "node src/run.ts --model scripted --trials 1 --run reference"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
