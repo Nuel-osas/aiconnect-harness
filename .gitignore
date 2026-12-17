@@ -1,5 +1,5 @@
 node_modules/
-logs/
+/logs/
 .env
 .env.*
 # The pinned SDK checkout is rebuilt from vendor/PIN.md; only the packed tarball is kept.
