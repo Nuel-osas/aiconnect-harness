@@ -22,7 +22,8 @@ Work in progress, dated as it goes.
 - [**Auto mode blocks requested actions on a reasoning model**](results/2026-12-17-auto-check-cap/README.md)
   (17 Dec 2026). The safety check's 300-token cap is spent on reasoning, so no verdict is written and the visitor's own
   request is blocked: 4 of 5 runs as shipped, 0 of 5 with room to answer. It fails closed, so it is not a security
-  issue. Ten raw trial logs included.
+  issue. Ten raw trial logs included. Reported as
+  [tensorpass/aiconnect#709](https://github.com/tensorpass/aiconnect/issues/709).
 
 ## What it tests
 

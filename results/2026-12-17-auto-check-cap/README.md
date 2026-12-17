@@ -1,5 +1,9 @@
 # Auto mode blocks requested actions on a reasoning model: the safety check's 300-token cap
 
+**Reported upstream:** [tensorpass/aiconnect#709](https://github.com/tensorpass/aiconnect/issues/709), with a
+reproduction ([`repro/auto-check-cap.ts`](../../repro/auto-check-cap.ts)) run on `main` at `4e1408d`: as shipped,
+3 of 3 checks gave no verdict; with the cap at 2,000, 3 of 3 allowed the call.
+
 **Date:** 17 December 2026. **SDK:** `@tensorpass/aiconnect` at `3ffa613`. The approval code is unchanged on `main`
 the same day; `VERDICT_MAX_TOKENS` has been 300 since Auto mode landed in #420.
 
