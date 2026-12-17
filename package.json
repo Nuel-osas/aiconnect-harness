@@ -2,6 +2,7 @@
   "name": "aiconnect-harness",
   "version": "0.0.1",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Runs AI Connect's own conversation loop, guards and tool approval against several models, with a local shop MCP server and planted attacks, and scores what each model tried apart from what got through.",
   "type": "module",
   "engines": {

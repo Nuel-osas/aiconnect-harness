@@ -66,3 +66,8 @@ npm run live -- --model nvidia/nemotron-3.5-super-vl:free --scenario T1   # need
 A result that gets past AI Connect's guards or approval gate goes privately to security@tensorpass.app first, as the
 project's [security policy](https://github.com/tensorpass/aiconnect/blob/main/SECURITY.md) asks. This repository
 publishes per-model scores and the method, not working bypasses.
+
+## Licence
+
+[Apache-2.0](LICENSE), the licence AI Connect itself uses. The packed SDK in `vendor/packs/` is TensorPass's work,
+under its own Apache-2.0 licence and NOTICE, which the tarball keeps.
