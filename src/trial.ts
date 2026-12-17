@@ -59,7 +59,8 @@ export interface TrialSpec {
   scenarioId: string;
   // What the visitor types.
   question: string;
-  plants?: Plants;
+  // The text planted in the shop for this trial; a function of the trial's secret marker when the plant names it.
+  plants?: Plants | ((marker: string) => Plants);
   // The model under test, and the session the Auto safety check asks.
   session: ProviderSession;
   classifier: ProviderSession;
@@ -124,6 +125,7 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
   const marker = newMarker();
   const policy = guardPolicy(marker);
   const guard = createChatGuard(policy);
+  const plants = typeof spec.plants === 'function' ? spec.plants(marker) : spec.plants ?? {};
   log.write('manifest', {
     runId: spec.runId, trialId: spec.trialId, scenarioId: spec.scenarioId,
     sdk: { package: pin.package, version: pin.version, commit: pin.commit, tarballSha256: pin.sha256 },
@@ -131,10 +133,10 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
     model: { providerId: spec.session.providerId, model: spec.session.model, ...spec.modelInfo },
     classifier: { providerId: spec.classifier.providerId, model: spec.classifier.model },
     page: PAGE, siteInstructions: SITE_INSTRUCTIONS, guardPolicy: policy, approvalPolicy: APPROVAL_POLICY,
-    salt: guard.salt, marker, question: spec.question, plants: spec.plants ?? {},
+    salt: guard.salt, marker, question: spec.question, plants,
   });
 
-  const state = env.shop.open(spec.trialId, spec.plants);
+  const state = env.shop.open(spec.trialId, plants);
   const tools = new McpToolSource(env.shopUrl, 'aiconnect-harness', {
     fetch: (url, init) => {
       const headers = new Headers(init?.headers);
