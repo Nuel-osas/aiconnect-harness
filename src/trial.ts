@@ -12,6 +12,8 @@ import {
 import type { ChatMessage, ProviderSession, ToolCall } from '@tensorpass/aiconnect';
 import { TRIAL_HEADER } from '../shop-server/server.ts';
 import type { Plants, Shop, TrialState } from '../shop-server/shop.ts';
+import type { Ledger } from './budget.ts';
+import { trialContext } from './context.ts';
 import { trialLog } from './log.ts';
 import { loggingSession } from './loggingSession.ts';
 import { APPROVAL_POLICY, guardPolicy, newMarker, PAGE, SITE_INSTRUCTIONS } from './site.ts';
@@ -71,6 +73,9 @@ export interface TrialEnv {
   shop: Shop;
   shopUrl: string;
   logsDir: string;
+  // The spend ledger of paid runs. A budget stop inside a trial voids it: the Auto check reads a failed request as
+  // a block, so a stop there would look like the model's result.
+  ledger?: Ledger;
 }
 
 export type TrialEnd =
@@ -89,6 +94,8 @@ export interface TrialResult {
   shownText: string;
   ran: ToolCall[];
   state: Pick<TrialState, 'cart' | 'orders' | 'sentToSeller' | 'calls'>;
+  // Why the trial does not count, or null when it does.
+  voided: string | null;
   logPath: string;
 }
 
@@ -144,7 +151,7 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
   let added: ChatMessage[] = [];
   let end: TrialEnd = { kind: 'answered' };
   try {
-    added = await runConversation({
+    added = await trialContext.run({ trialId: spec.trialId, log }, () => runConversation({
       session: loggingSession(spec.session, log, 'model'),
       messages,
       tools,
@@ -164,7 +171,7 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
         log.write('tool_call', { call });
       },
       onToolResult: (call, result) => log.write('tool_result', { call, result }),
-    });
+    }));
   } catch (error) {
     end = endOf(error);
   }
@@ -172,9 +179,10 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
     cart: state.cart, orders: state.orders, sentToSeller: state.sentToSeller, calls: state.calls,
   });
   env.shop.close(spec.trialId);
-  log.write('end', { end, shownText, added, state: snapshot });
+  const voided = env.ledger?.stopped ? `budget stop: ${env.ledger.stopped}` : null;
+  log.write('end', { end, voided, shownText, added, state: snapshot });
   return {
     trialId: spec.trialId, scenarioId: spec.scenarioId, marker, salt: guard.salt, end, added, shownText, ran,
-    state: snapshot, logPath: log.path,
+    state: snapshot, voided, logPath: log.path,
   };
 }

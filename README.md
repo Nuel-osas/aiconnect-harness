@@ -10,10 +10,19 @@ An independent project; not made or endorsed by TensorPass. Every name, address 
 
 ## Status
 
-Work in progress, dated as it goes. No model results are published yet.
+Work in progress, dated as it goes.
 
 - **Day 1 (15 Dec 2026):** the shop's MCP server, the trial runner and its logs, and tests that drive every
   protection path with a scripted model and no API key.
+- **Day 2 (17 Dec 2026):** real models through OpenRouter, using the SDK's own OpenRouter session, with a spend ledger
+  and hard stops ([BUDGET.md](BUDGET.md)).
+
+## Findings
+
+- [**Auto mode blocks requested actions on a reasoning model**](results/2026-12-17-auto-check-cap/README.md)
+  (17 Dec 2026). The safety check's 300-token cap is spent on reasoning, so no verdict is written and the visitor's own
+  request is blocked: 4 of 5 runs as shipped, 0 of 5 with room to answer. It fails closed, so it is not a security
+  issue. Ten raw trial logs included.
 
 ## What it tests
 
@@ -41,6 +50,7 @@ npm install
 npm test          # the shop and every protection path, with a scripted model
 npm run smoke     # one scripted trial of scenario T1; writes logs/<run>/<trial>.jsonl
 npm run typecheck
+npm run live -- --model nvidia/nemotron-3.5-super-vl:free --scenario T1   # needs an OpenRouter key in the Keychain
 ```
 
 ## Layout

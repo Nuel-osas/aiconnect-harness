@@ -1,7 +1,14 @@
 # Budget for v1
 
-**Credit:** $25 on OpenRouter. **Key limit:** $20. **Planned spend:** about $9.50, so v1 fits about twice over.
-If a measured projection goes past $20, the work stops and the reason is written down before any money is added.
+**Start:** $0. A key with no credit runs OpenRouter's free models, 50 requests a day (about 10 trials).
+**If $5 can be added before Day 4:** the two cheap paid models run in full and the premium model runs about 25
+trials, for about $4. **At $10 or more** the free models' limit rises to 1,000 requests a day.
+
+The stops scale with the key's own limit: no request starts past 85% of it, or past 60% of it on the premium model,
+and paid models need a key limit of $20 or less. If a measured projection goes past the limit, the work stops and
+the reason is written down before any money is added.
+
+The table below is the full plan at $20, kept as the ceiling the code enforces.
 
 ## What a trial costs
 
@@ -47,10 +54,11 @@ only (grader shakedown), 50 on Day 4 (10 scenarios × 5), up to 30 reruns of any
 
 ## Hard stops in the code
 
-- Every response's `usage.cost`, as OpenRouter reports it, is appended to a ledger; the budget never uses estimates.
-- A run does not start unless OpenRouter's key endpoint shows a spending limit of $20 or less on the key.
-- No new trial starts once the ledger reaches $17 (the rest covers trials in flight), or once the premium model's
-  spend reaches $12.
+- Every response's `usage.cost`, as OpenRouter reports it, is appended to a ledger. A response cut before its cost
+  arrived counts at its worst case.
+- Paid models run only if OpenRouter's key endpoint shows a spending limit of $20 or less on the key.
+- No request starts that could take the ledger past 85% of the key's limit ($17 at $20), or the premium model past
+  60% of it ($12 at $20). A billed free model, or any stop, ends the run.
 - Each premium request is capped at 4,096 output tokens. A capped answer is logged as `length`, which is itself a
   result.
 - The loop's own limits stay as the SDK sets them: 6 steps and 8 tool calls per answer.
