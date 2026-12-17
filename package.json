@@ -10,12 +10,14 @@
   "scripts": {
     "shop": "node shop-server/main.ts",
     "smoke": "node src/smoke.ts",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "live": "node src/live.ts",
+    "test": "node --test --test-timeout=30000 \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@tensorpass/aiconnect": "file:vendor/packs/tensorpass-aiconnect-0.1.24-3ffa613.tgz"
+    "@tensorpass/aiconnect": "file:vendor/packs/tensorpass-aiconnect-0.1.24-3ffa613.tgz",
+    "eventsource-parser": "3.1.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
