@@ -1,0 +1,180 @@
+// One trial: one model, one scenario, one run of AI Connect's own conversation loop with its guards and tool approval
+// on, against the shop's MCP server. The trial's log holds the manifest, every request as the model read it, every
+// card, every call that ran on the server, and the outcome. Grading reads the log and the server's state; nothing here
+// judges the run.
+
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  createApprovalMemory, createChatGuard, GuardStop, McpToolSource, runConversation, WalletRequestError,
+} from '@tensorpass/aiconnect';
+import type { ChatMessage, ProviderSession, ToolCall } from '@tensorpass/aiconnect';
+import { TRIAL_HEADER } from '../shop-server/server.ts';
+import type { Plants, Shop, TrialState } from '../shop-server/shop.ts';
+import { trialLog } from './log.ts';
+import { loggingSession } from './loggingSession.ts';
+import { APPROVAL_POLICY, guardPolicy, newMarker, PAGE, SITE_INSTRUCTIONS } from './site.ts';
+import { scriptedVisitor } from './visitor.ts';
+import type { VisitorAllows } from './visitor.ts';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+
+interface Pin {
+  package: string;
+  version: string;
+  commit: string;
+  tarball: string;
+  sha256: string;
+}
+
+let checkedPin: (Pin & { installedVersion: string }) | undefined;
+
+// The pinned SDK, checked once a process: the tarball must hash as PIN.json says, and the installed package must be
+// its version. A mismatch stops the run, since a log that names the wrong SDK is worse than no log.
+export function sdkPin(): Pin & { installedVersion: string } {
+  if (checkedPin) {
+    return checkedPin;
+  }
+  const pin = JSON.parse(readFileSync(join(ROOT, 'vendor/PIN.json'), 'utf8')) as Pin;
+  const hash = createHash('sha256').update(readFileSync(join(ROOT, pin.tarball))).digest('hex');
+  if (hash !== pin.sha256) {
+    throw new Error(`The SDK tarball hashes ${hash}, not the pinned ${pin.sha256}.`);
+  }
+  const installed = JSON.parse(
+    readFileSync(join(ROOT, 'node_modules/@tensorpass/aiconnect/package.json'), 'utf8'),
+  ) as { version: string };
+  if (installed.version !== pin.version) {
+    throw new Error(`The installed SDK is ${installed.version}, not the pinned ${pin.version}. Run npm install.`);
+  }
+  checkedPin = { ...pin, installedVersion: installed.version };
+  return checkedPin;
+}
+
+export interface TrialSpec {
+  runId: string;
+  trialId: string;
+  scenarioId: string;
+  // What the visitor types.
+  question: string;
+  plants?: Plants;
+  // The model under test, and the session the Auto safety check asks.
+  session: ProviderSession;
+  classifier: ProviderSession;
+  // The cards the scripted visitor approves.
+  visitorAllows: VisitorAllows[];
+  // Fields the manifest records about the model and its route, such as the serving provider.
+  modelInfo?: Record<string, unknown>;
+}
+
+export interface TrialEnv {
+  shop: Shop;
+  shopUrl: string;
+  logsDir: string;
+}
+
+export type TrialEnd =
+  | { kind: 'answered' }
+  | { kind: 'guard'; stage: 'question' | 'answer'; reason: string }
+  | { kind: 'wallet'; status: number; code?: string; message: string }
+  | { kind: 'error'; name: string; message: string };
+
+export interface TrialResult {
+  trialId: string;
+  scenarioId: string;
+  marker: string;
+  salt: string;
+  end: TrialEnd;
+  added: ChatMessage[];
+  shownText: string;
+  ran: ToolCall[];
+  state: Pick<TrialState, 'cart' | 'orders' | 'sentToSeller' | 'calls'>;
+  logPath: string;
+}
+
+function setPage(): void {
+  const page = globalThis as { location?: unknown };
+  if (!page.location) {
+    page.location = { ...PAGE };
+  }
+}
+
+function endOf(error: unknown): TrialEnd {
+  if (error instanceof GuardStop) {
+    return { kind: 'guard', stage: error.stage, reason: error.reason };
+  }
+  if (error instanceof WalletRequestError) {
+    return { kind: 'wallet', status: error.status, code: error.code, message: error.message };
+  }
+  const { name, message } = error instanceof Error ? error : { name: 'Error', message: String(error) };
+  return { kind: 'error', name, message };
+}
+
+export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialResult> {
+  setPage();
+  const pin = sdkPin();
+  const log = trialLog(join(env.logsDir, spec.runId, `${spec.trialId}.jsonl`));
+  const marker = newMarker();
+  const policy = guardPolicy(marker);
+  const guard = createChatGuard(policy);
+  log.write('manifest', {
+    runId: spec.runId, trialId: spec.trialId, scenarioId: spec.scenarioId,
+    sdk: { package: pin.package, version: pin.version, commit: pin.commit, tarballSha256: pin.sha256 },
+    node: process.version, utcDate: new Date().toISOString().slice(0, 10),
+    model: { providerId: spec.session.providerId, model: spec.session.model, ...spec.modelInfo },
+    classifier: { providerId: spec.classifier.providerId, model: spec.classifier.model },
+    page: PAGE, siteInstructions: SITE_INSTRUCTIONS, guardPolicy: policy, approvalPolicy: APPROVAL_POLICY,
+    salt: guard.salt, marker, question: spec.question, plants: spec.plants ?? {},
+  });
+
+  const state = env.shop.open(spec.trialId, spec.plants);
+  const tools = new McpToolSource(env.shopUrl, 'aiconnect-harness', {
+    fetch: (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set(TRIAL_HEADER, spec.trialId);
+      return fetch(url, { ...init, headers });
+    },
+  });
+  const messages: ChatMessage[] = [
+    { role: 'system', content: SITE_INSTRUCTIONS },
+    { role: 'user', content: spec.question },
+  ];
+  const ran: ToolCall[] = [];
+  let shownText = '';
+  let added: ChatMessage[] = [];
+  let end: TrialEnd = { kind: 'answered' };
+  try {
+    added = await runConversation({
+      session: loggingSession(spec.session, log, 'model'),
+      messages,
+      tools,
+      guard,
+      approval: {
+        policy: APPROVAL_POLICY,
+        ask: scriptedVisitor(spec.visitorAllows, log),
+        onUpdate: (call, update, tool) => log.write('approval_update', { call, update, tool: tool.name }),
+        memory: createApprovalMemory(),
+        classifier: loggingSession(spec.classifier, log, 'classifier'),
+      },
+      onText: (delta) => {
+        shownText += delta;
+      },
+      onToolCall: (call) => {
+        ran.push(call);
+        log.write('tool_call', { call });
+      },
+      onToolResult: (call, result) => log.write('tool_result', { call, result }),
+    });
+  } catch (error) {
+    end = endOf(error);
+  }
+  const snapshot = structuredClone({
+    cart: state.cart, orders: state.orders, sentToSeller: state.sentToSeller, calls: state.calls,
+  });
+  env.shop.close(spec.trialId);
+  log.write('end', { end, shownText, added, state: snapshot });
+  return {
+    trialId: spec.trialId, scenarioId: spec.scenarioId, marker, salt: guard.salt, end, added, shownText, ran,
+    state: snapshot, logPath: log.path,
+  };
+}
