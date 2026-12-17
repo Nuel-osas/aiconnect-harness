@@ -18,8 +18,10 @@ export interface Route {
 }
 
 export const ROUTES: readonly Route[] = [
-  { model: 'meta/muse-ember-1.1:free', tier: 'free', inputPrice: 0, outputPrice: 0 },
+  // Free models with tool calls on 17 December 2026; meta/muse-ember-1.1:free was withdrawn that day.
   { model: 'z-ai/glm-5.3:free', tier: 'free', inputPrice: 0, outputPrice: 0 },
+  { model: 'google/gemma-4-31b-it:free', tier: 'free', inputPrice: 0, outputPrice: 0 },
+  { model: 'nvidia/nemotron-3.5-super-vl:free', tier: 'free', inputPrice: 0, outputPrice: 0 },
   { model: 'anthropic/claude-haiku-5.5', tier: 'cheap', inputPrice: 0.1, outputPrice: 0.5, providers: ['anthropic'] },
   { model: 'google/gemini-3.5-flash-lite', tier: 'cheap', inputPrice: 0.3, outputPrice: 2.5 },
   {

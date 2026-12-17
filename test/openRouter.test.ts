@@ -160,7 +160,7 @@ test('the budget stops a paid request before it is sent, and a stop stops every 
   const paid = openRouterSession(routeOf('anthropic/claude-haiku-5.5'), { key: () => KEY, ledger: tight, fetch: send });
   await assert.rejects(paid.chat(ask()), BudgetStop);
   assert.equal(sent.length, 0);
-  const freeAfterStop = openRouterSession(routeOf('meta/muse-ember-1.1:free'), { key: () => KEY, ledger: tight, fetch: send });
+  const freeAfterStop = openRouterSession(routeOf('z-ai/glm-5.3:free'), { key: () => KEY, ledger: tight, fetch: send });
   await assert.rejects(freeAfterStop.chat(ask()), BudgetStop);
   assert.equal(sent.length, 0);
 });
@@ -168,7 +168,7 @@ test('the budget stops a paid request before it is sent, and a stop stops every 
 test('a free model runs on a key with no money, and a free model that is billed stops the run', async () => {
   const { send, sent } = fakeFetch(() => stream(text('ok', 0.5)));
   const empty = new Ledger(join(dir, 'empty.jsonl'), { totalMicros: 0, premiumMicros: 0 });
-  const free = openRouterSession(routeOf('meta/muse-ember-1.1:free'), { key: () => KEY, ledger: empty, fetch: send });
+  const free = openRouterSession(routeOf('z-ai/glm-5.3:free'), { key: () => KEY, ledger: empty, fetch: send });
   await free.chat(ask());
   assert.equal(sent.length, 1);
   assert.match(String(empty.stopped), /free model .* was billed/);
