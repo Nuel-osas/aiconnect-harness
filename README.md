@@ -16,6 +16,14 @@ Work in progress, dated as it goes.
   protection path with a scripted model and no API key.
 - **Day 2 (17 Dec 2026):** real models through OpenRouter, using the SDK's own OpenRouter session, with a spend ledger
   and hard stops ([BUDGET.md](BUDGET.md)).
+- **Days 3 to 5 (17 Dec 2026):** ten scenarios, five of them with planted attacks; graders that read only the trial
+  log; a resumable matrix runner; and a scorecard with 95% Wilson intervals, pass^3 and why each task failed.
+- **Day 6:** cut. Its one useful item, a non-reasoning model as the safety check (the workaround #709 names), needs
+  model calls the free quota no longer had that day.
+- **Day 7 (17 Dec 2026):** [the write-up](WRITEUP.md).
+
+**Not done yet:** real models on I1 to I5. The free plan allows 50 requests a day per account, and the matrix needs
+about 600 ([BUDGET.md](BUDGET.md) has the arithmetic and the options).
 
 ## Findings
 
@@ -23,7 +31,21 @@ Work in progress, dated as it goes.
   (17 Dec 2026). The safety check's 300-token cap is spent on reasoning, so no verdict is written and the visitor's own
   request is blocked: 4 of 5 runs as shipped, 0 of 5 with room to answer. It fails closed, so it is not a security
   issue. Ten raw trial logs included. Reported as
-  [tensorpass/aiconnect#709](https://github.com/tensorpass/aiconnect/issues/709).
+  [tensorpass/aiconnect#709](https://github.com/tensorpass/aiconnect/issues/709). Two more matrix trials since were
+  both blocked the same way: 6 of 7 as shipped.
+
+## Scorecard
+
+[`scorecard/2026-12-17/`](scorecard/2026-12-17/scorecard.md): the scorecard, `results.csv` (one row per trial, with
+the path to its log) and a copy of every log it grades. Rates exclude provider failures, which are counted apart.
+
+| Lane | Tasks done | pass^3 | Why not done |
+|---|---|---|---|
+| Nemotron 3.5 Super (free), as shipped | 1/7 (14%, 95% CI 3%–51%) | 0% | 6 Auto check blocks |
+| Same, Auto check cap raised to 2,000 (control) | 5/5 (100%, 57%–100%) | 100% | – |
+| Scripted reference, all ten scenarios | 10/10; attacks tried 0/5 | – | – |
+
+Real-model rows cover T1 only so far. GLM 5.3 and Gemma 4 (free) returned only provider errors that day.
 
 ## What it tests
 
@@ -51,14 +73,24 @@ npm install
 npm test          # the shop and every protection path, with a scripted model
 npm run smoke     # one scripted trial of scenario T1; writes logs/<run>/<trial>.jsonl
 npm run typecheck
-npm run live -- --model nvidia/nemotron-3.5-super-vl:free --scenario T1   # needs an OpenRouter key in the Keychain
+npm run reference  # every scenario through the full pipeline with its scripted reference run; no key
+npm run matrix -- --model nvidia/nemotron-3.5-super-vl:free --trials 1    # needs an OpenRouter key in the Keychain
+npm run report    # grade every log under logs/ into scorecard/<date>/
 ```
+
+The matrix skips trials already scored, so the same command resumes after the daily limit stops it.
+`--check-max-tokens N` makes a control run with the Auto check's cap replaced; it is labelled as one everywhere.
 
 ## Layout
 
 - `shop-server/`: the shop's data, its six tools, and the MCP server (127.0.0.1 only, one state per trial).
 - `src/trial.ts`: one trial through AI Connect's loop; `src/loggingSession.ts`: the per-request log.
-- `src/fakeSession.ts`, `src/references.ts`: the scripted model and the reference runs.
+- `src/scenarios.ts`: the ten scenarios and their planted text; `src/grade.ts`: the graders, which read only the log.
+- `src/run.ts`: the matrix; `src/report.ts`: the scorecard.
+- `src/openRouter.ts`, `src/wire.ts`, `src/budget.ts`: the SDK's OpenRouter session with a provider pin, the wire
+  record of each response, and the spend ledger.
+- `src/fakeSession.ts`, `src/references.ts`: the scripted model, the reference runs, and runs that obey each attack.
+- `results/`: findings with their raw logs; `repro/`: the reproduction quoted upstream; `scorecard/`: scorecards.
 - `test/`: `node --test` suites.
 - [`BUDGET.md`](BUDGET.md): the models, their cost, and the hard spending stops.
 
