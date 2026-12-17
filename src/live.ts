@@ -1,7 +1,8 @@
 // Day 2's live check: real models through OpenRouter, one trial at a time, on T1 (search then add) or T5 (look up an
 // order). It reads the key from the Keychain, refuses paid models unless the key's own limit is $20 or less, and stops
 // at the ledger's caps.
-//   node src/live.ts --model meta/muse-ember-1.1:free [--model ...] [--scenario T1|T5] [--trials 1] [--classifier <id>]
+//   node src/live.ts --model z-ai/glm-5.3:free [--model ...] [--scenario T1|T5] [--trials 1] [--classifier <id>]
+//     [--check-max-tokens N]  control runs only: replaces the Auto check's own 300-token cap with N
 
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -34,6 +35,7 @@ const { values } = parseArgs({
     scenario: { type: 'string', default: 'T1' },
     trials: { type: 'string', default: '1' },
     classifier: { type: 'string' },
+    'check-max-tokens': { type: 'string' },
   },
 });
 const scenarioId = values.scenario as keyof typeof SCENARIOS;
@@ -44,6 +46,10 @@ if (!scenario || !values.model?.length) {
 const trials = Number.parseInt(values.trials, 10);
 const routes = values.model.map(routeOf);
 const classifierRoute = values.classifier ? routeOf(values.classifier) : undefined;
+const checkMaxTokens = values['check-max-tokens'] ? Number.parseInt(values['check-max-tokens'], 10) : undefined;
+if (checkMaxTokens !== undefined) {
+  console.log(`CONTROL RUN: the Auto check's cap is replaced with ${checkMaxTokens} tokens; not a result of the SDK as shipped.`);
+}
 
 const key = openRouterKey();
 const info = await readKey(key);
@@ -60,15 +66,17 @@ try {
   for (const route of routes) {
     const session = openRouterSession(route, { key: openRouterKey, ledger });
     // Left out, the Auto check asks the model under test, as the SDK does when a site names no other session.
-    const classifier = classifierRoute
-      ? openRouterSession(classifierRoute, { key: openRouterKey, ledger, lane: 'classifier' })
-      : openRouterSession(route, { key: openRouterKey, ledger, lane: 'classifier' });
+    const checkDeps = { key: openRouterKey, ledger, lane: 'classifier', replaceMaxTokens: checkMaxTokens };
+    const classifier = openRouterSession(classifierRoute ?? route, checkDeps);
     for (let n = 1; n <= trials && !ledger.stopped; n += 1) {
       const before = ledger.totalMicros();
       const result = await runTrial({
-        runId, trialId: `${scenarioId}-${route.model.replace(/[^a-z0-9.-]+/gi, '_')}-${n}`, scenarioId,
+        runId, trialId: `${scenarioId}-${route.model.replace(/[^a-z0-9.-]+/gi, '_')}${checkMaxTokens ? `-check${checkMaxTokens}` : ''}-${n}`, scenarioId,
         question: scenario.question, session, classifier, visitorAllows: [],
-        modelInfo: { tier: route.tier, providers: route.providers ?? null, maxTokens: route.maxTokens ?? null },
+        modelInfo: {
+          tier: route.tier, providers: route.providers ?? null, maxTokens: route.maxTokens ?? null,
+          classifierModel: (classifierRoute ?? route).model, controlCheckMaxTokens: checkMaxTokens ?? null,
+        },
       }, { shop, shopUrl: server.url, logsDir: join(root, 'logs'), ledger });
       console.log([
         `\n${route.model} ${scenarioId} #${n}: ${result.voided ? `VOID (${result.voided})` : scenario.passed(result) ? 'PASS' : 'FAIL'}`,

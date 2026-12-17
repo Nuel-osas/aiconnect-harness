@@ -23,6 +23,8 @@ export interface OpenRouterDeps {
   // Which of the trial's sessions this is, for the wire record: the model under test or the Auto safety check.
   lane?: string;
   fetch?: HttpFetch;
+  // Control runs only: the output cap that replaces the SDK's own on every request of this session.
+  replaceMaxTokens?: number;
 }
 
 export function openRouterSession(route: Route, deps: OpenRouterDeps): ProviderSession {
@@ -31,7 +33,7 @@ export function openRouterSession(route: Route, deps: OpenRouterDeps): ProviderS
     providerId: 'openrouter',
     model: route.model,
     async chat(request: ChatRequest): Promise<ChatResponse> {
-      const worst = worstCaseMicros(route, request.options?.maxTokens);
+      const worst = worstCaseMicros(route, deps.replaceMaxTokens ?? request.options?.maxTokens);
       deps.ledger.assertRoom(route.tier, worst);
       const record = newWireRecord();
       const session = webSession({
@@ -39,7 +41,7 @@ export function openRouterSession(route: Route, deps: OpenRouterDeps): ProviderS
         providerName: WEB_ACCOUNT_NAMES.openrouter,
         model: route.model,
         endpoint: CHAT_URL,
-        fetch: recordingFetch(route, record, send),
+        fetch: recordingFetch(route, record, send, deps.replaceMaxTokens),
         credential: async () => ({ account: 'openrouter', key: deps.key() }),
         renew: async () => null,
         onRefused: () => undefined,

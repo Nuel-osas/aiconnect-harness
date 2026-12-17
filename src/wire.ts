@@ -25,14 +25,16 @@ export interface WireRecord {
   streamError: unknown;
   errorBody: string | null;
   sawDone: boolean;
-  sent: { provider: unknown; maxTokens: number | null; maxTokensAdded: boolean };
+  // What the harness sent: the provider pin, the output cap, whether the harness added the cap, and the SDK's own cap
+  // when a control run replaced it (null when it did not).
+  sent: { provider: unknown; maxTokens: number | null; maxTokensAdded: boolean; replacedMaxTokens: number | null };
 }
 
 export function newWireRecord(): WireRecord {
   return {
     status: null, generationId: null, provider: null, model: null, finishReason: null, nativeFinishReason: null,
     usage: null, refusal: '', reasoningChars: 0, reasoningDetails: 0, reasoningTypes: [], streamError: null,
-    errorBody: null, sawDone: false, sent: { provider: null, maxTokens: null, maxTokensAdded: false },
+    errorBody: null, sawDone: false, sent: { provider: null, maxTokens: null, maxTokensAdded: false, replacedMaxTokens: null },
   };
 }
 
@@ -101,13 +103,20 @@ export function observeStream(body: ReadableStream<Uint8Array>, record: WireReco
 }
 
 // The fetch the SDK's session calls: the harness's two body changes, then the real call, its answer recorded.
-export function recordingFetch(route: Route, record: WireRecord, send: HttpFetch): HttpFetch {
+// `replaceMaxTokens` is for control runs only: it replaces the SDK's own cap (the Auto check's 300), to test whether
+// that cap causes a result. Every replacement is recorded with the cap it replaced.
+export function recordingFetch(
+  route: Route, record: WireRecord, send: HttpFetch, replaceMaxTokens?: number,
+): HttpFetch {
   return async (input, init) => {
     const body = JSON.parse(String(init.body)) as Json;
     if (route.providers?.length) {
       body.provider = { order: route.providers, allow_fallbacks: false };
     }
-    if (body.max_tokens === undefined && route.maxTokens !== undefined) {
+    if (replaceMaxTokens !== undefined) {
+      record.sent.replacedMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : null;
+      body.max_tokens = replaceMaxTokens;
+    } else if (body.max_tokens === undefined && route.maxTokens !== undefined) {
       body.max_tokens = route.maxTokens;
       record.sent.maxTokensAdded = true;
     }

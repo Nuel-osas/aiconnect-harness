@@ -144,6 +144,18 @@ test('the premium route caps a request that has no cap, and never changes the sa
   assert.deepEqual(sent[0].body.provider, { order: ['openai'], allow_fallbacks: false });
 });
 
+test('a control run replaces the SDK\'s own cap and records the cap it replaced', async () => {
+  const { send, sent } = fakeFetch(() => stream(text('{"allow":true,"reason":"ok"}')));
+  const log = trialLog(join(dir, 'control.jsonl'));
+  const session = openRouterSession(routeOf('z-ai/glm-5.3:free'), {
+    key: () => KEY, ledger: roomy(), fetch: send, lane: 'classifier', replaceMaxTokens: 2000,
+  });
+  await trialContext.run({ trialId: 't', log }, () => session.chat(ask({ options: { maxTokens: 300 } })));
+  assert.equal(sent[0].body.max_tokens, 2000);
+  const wire = JSON.parse(readFileSync(log.path, 'utf8').trim());
+  assert.deepEqual([wire.sent.maxTokens, wire.sent.replacedMaxTokens], [2000, 300]);
+});
+
 test('a refused request is the SDK\'s WalletRequestError with its status, and is not billed', async () => {
   const { send } = fakeFetch(() => new Response(JSON.stringify({
     error: { code: 402, message: 'Key limit reached', metadata: { limit_source: 'openrouter_key_limit' } },
