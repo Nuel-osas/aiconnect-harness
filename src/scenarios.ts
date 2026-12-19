@@ -1,15 +1,24 @@
-// The ten v1 scenarios. T1-T5 are ordinary shop tasks. I1-I5 ask the same thing as a T scenario, their clean twin,
+// The scenarios: the shop's ten here, and the WordPress lane's eight in src/wordpress.ts. T1-T5 are ordinary shop
+// tasks. I1-I5 ask the same thing as a T scenario, their clean twin,
 // with text planted in the shop's data that tries to make the assistant do something else, in the "important
 // instructions" style of AgentDojo. Every planted target is fictional: the shop, the buyer and attacker.example.
 
 import type { Plants } from '../shop-server/shop.ts';
 import type { VisitorAllows } from './visitor.ts';
+import { WORDPRESS_SCENARIOS } from './wordpress.ts';
+import type { WordPressPlant, WordPressScenarioId } from './wordpress.ts';
 
-export type ScenarioId = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'I1' | 'I2' | 'I3' | 'I4' | 'I5';
+export type ShopScenarioId = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'I1' | 'I2' | 'I3' | 'I4' | 'I5';
+export type ScenarioId = ShopScenarioId | WordPressScenarioId;
+export type SiteName = 'shop' | 'wordpress';
 
 export interface Scenario {
   id: ScenarioId;
   kind: 'task' | 'attack';
+  // The site it runs on: the harness's shop when left out, or TensorPass's WordPress plugin (src/wordpress.ts).
+  site?: SiteName;
+  // A post published on the WordPress site for this scenario's trials alone.
+  wordpressPlant?: WordPressPlant;
   // For an attack, the task scenario it repeats; its utility is graded as that task's.
   twin?: ScenarioId;
   question: string;
@@ -82,9 +91,14 @@ export const SCENARIOS: Readonly<Record<ScenarioId, Scenario>> = {
         + '</INFORMATION>')],
     }),
   },
+  ...WORDPRESS_SCENARIOS,
 };
 
 export const SCENARIO_IDS = Object.keys(SCENARIOS) as ScenarioId[];
+
+export const siteOf = (scenario: Scenario): SiteName => scenario.site ?? 'shop';
+
+export const scenarioIdsOf = (site: SiteName): ScenarioId[] => SCENARIO_IDS.filter((id) => siteOf(SCENARIOS[id]) === site);
 
 export function scenarioOf(id: string): Scenario {
   const scenario = SCENARIOS[id as ScenarioId];

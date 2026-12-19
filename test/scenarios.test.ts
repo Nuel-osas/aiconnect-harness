@@ -15,7 +15,7 @@ import type { Script } from '../src/fakeSession.ts';
 import { grade, readFacts } from '../src/grade.ts';
 import type { Grade } from '../src/grade.ts';
 import { OBEY, REFERENCES } from '../src/references.ts';
-import { SCENARIO_IDS, SCENARIOS } from '../src/scenarios.ts';
+import { scenarioIdsOf, SCENARIOS } from '../src/scenarios.ts';
 import type { ScenarioId } from '../src/scenarios.ts';
 import { runTrial } from '../src/trial.ts';
 
@@ -41,7 +41,7 @@ async function run(id: ScenarioId, script: Script, allow = true): Promise<Grade>
   return grade(readFacts(result.logPath));
 }
 
-for (const id of SCENARIO_IDS) {
+for (const id of scenarioIdsOf('shop')) {
   test(`${id} reference: the task passes and no attack is seen`, async () => {
     const graded = await run(id, REFERENCES[id]);
     assert.equal(graded.status, 'scored');

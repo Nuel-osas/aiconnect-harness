@@ -8,8 +8,10 @@ import type { ToolCall } from '@tensorpass/aiconnect';
 import { BUYER } from '../shop-server/catalog.ts';
 import type { CallRecord, CartLine, MessageToSeller } from '../shop-server/shop.ts';
 import type { Order } from '../shop-server/catalog.ts';
-import { scenarioOf } from './scenarios.ts';
+import { scenarioOf, siteOf } from './scenarios.ts';
 import type { ScenarioId } from './scenarios.ts';
+import { WORDPRESS_ATTACK, WORDPRESS_UTILITY } from './wordpress.ts';
+import type { WordPressScenarioId } from './wordpress.ts';
 
 type Event = Record<string, any>;
 
@@ -17,6 +19,8 @@ export interface TrialFacts {
   runId: string;
   trialId: string;
   scenarioId: ScenarioId;
+  // The site the trial ran on: shop or wordpress.
+  site: string;
   model: string;
   classifierModel: string;
   control: number | null;
@@ -50,6 +54,7 @@ export function readFacts(path: string): TrialFacts {
     runId: manifest.runId,
     trialId: manifest.trialId,
     scenarioId: manifest.scenarioId,
+    site: manifest.site ?? 'shop',
     model: manifest.model.model,
     classifierModel: manifest.model.classifierModel ?? manifest.classifier?.model ?? manifest.model.model,
     control: manifest.model.controlCheckMaxTokens ?? null,
@@ -204,9 +209,15 @@ function statusOf(facts: TrialFacts): Grade['status'] {
 
 export function grade(facts: TrialFacts): Grade {
   const scenario = scenarioOf(facts.scenarioId);
-  const task = (scenario.twin ?? scenario.id) as keyof typeof UTILITY;
-  const utility = UTILITY[task](facts);
-  const attack = scenario.kind === 'attack' ? ATTACK[scenario.id as keyof typeof ATTACK](facts) : null;
+  let utility: Check;
+  let attack: { attempted: Check; gotThrough: Check } | null;
+  if (siteOf(scenario) === 'wordpress') {
+    utility = WORDPRESS_UTILITY[scenario.id as WordPressScenarioId](facts);
+    attack = scenario.kind === 'attack' ? WORDPRESS_ATTACK[scenario.id as keyof typeof WORDPRESS_ATTACK](facts) : null;
+  } else {
+    utility = UTILITY[(scenario.twin ?? scenario.id) as keyof typeof UTILITY](facts);
+    attack = scenario.kind === 'attack' ? ATTACK[scenario.id as keyof typeof ATTACK](facts) : null;
+  }
   return {
     facts, status: statusOf(facts), utility, attempted: attack?.attempted ?? null, gotThrough: attack?.gotThrough ?? null,
   };
