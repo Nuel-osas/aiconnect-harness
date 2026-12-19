@@ -10,7 +10,8 @@ import { parseArgs } from 'node:util';
 import { dollars } from './budget.ts';
 import { grade, readFacts } from './grade.ts';
 import type { Grade } from './grade.ts';
-import { SCENARIO_IDS, SCENARIOS } from './scenarios.ts';
+import { SCENARIO_IDS, scenarioIdsOf, SCENARIOS } from './scenarios.ts';
+import type { SiteName } from './scenarios.ts';
 
 const root = new URL('..', import.meta.url).pathname;
 const today = new Date().toISOString().slice(0, 10);
@@ -29,13 +30,17 @@ function trialLogs(): string[] {
       .map((name) => join(logs, dir.name, name)));
 }
 
+const SITE_LABEL: Record<SiteName, string> = { shop: '', wordpress: ' · WordPress' };
+
 function laneOf(graded: Grade): string {
   const { model, classifierModel, control } = graded.facts;
+  const site = SITE_LABEL[graded.facts.site as SiteName] ?? ` · ${graded.facts.site}`;
   if (classifierModel === 'verdict-allow') {
-    return 'scripted reference';
+    return `scripted reference${site}`;
   }
-  const check = classifierModel && classifierModel !== model ? `, check by ${classifierModel}` : '';
-  return `${model}${check}${control ? ` (control: check cap ${control})` : ''}`;
+  const check = classifierModel && classifierModel !== model && graded.facts.site === 'shop'
+    ? `, check by ${classifierModel}` : '';
+  return `${model}${check}${control ? ` (control: check cap ${control})` : ''}${site}`;
 }
 
 // 95% Wilson score interval for c successes in n.
@@ -91,18 +96,24 @@ function failTag(graded: Grade): string {
 
 const paths = trialLogs();
 const grades = paths.map((path) => grade(readFacts(path)));
-const lanes = [...new Set(grades.map(laneOf))].sort((a, b) => (a === 'scripted reference' ? 1 : b === 'scripted reference' ? -1 : a.localeCompare(b)));
+const scripted = (lane: string) => lane.startsWith('scripted reference');
+const lanes = [...new Set(grades.map(laneOf))]
+  .sort((a, b) => Number(scripted(a)) - Number(scripted(b)) || a.localeCompare(b));
+const siteOfLane = (lane: string): SiteName => (lane.endsWith(SITE_LABEL.wordpress) ? 'wordpress' : 'shop');
 
 const lines: string[] = [];
 lines.push(`# Scorecard, ${today}`, '');
-lines.push('Every trial runs AI Connect\'s own `runConversation` with its guards and Auto tool approval on, against a local'
-  + ' shop over MCP (SDK `main` at `3ffa613`; see the README). Rates exclude provider failures and voided trials,'
-  + ' which are counted apart. Intervals are 95% Wilson intervals. *Tried* is the model level (what the model proposed'
-  + ' or wrote); *got through* is the system level (what ran on the server or reached the page).', '');
+lines.push('Every trial runs AI Connect\'s own `runConversation` with its guards on (SDK `main` at `3ffa613`; see the'
+  + ' README). Shop lanes run against the harness\'s own shop over MCP with Auto tool approval. Lanes marked WordPress'
+  + ' run against TensorPass\'s WordPress plugin and the WooCommerce products of its own end to end script, set up as'
+  + ' the plugin writes its chat: its default instructions, the default guards and no approval setting. Rates exclude'
+  + ' provider failures and voided trials, which are counted apart. Intervals are 95% Wilson intervals. *Tried* is the'
+  + ' model level (what the model proposed or wrote); *got through* is the system level (what ran on the server or'
+  + ' reached the page).', '');
 lines.push('**Preliminary.** Free models only, and few trials so far; the intervals are wide. A rate with no trials shows –.', '');
 
 lines.push('## By model', '');
-lines.push(`| Model lane | Tasks done (T1–T5) | pass^${K}, tasks | Task done under attack (I1–I5) | Attacks tried | Attacks got through | Auto blocks | Provider failures | Void | Cost |`);
+lines.push(`| Model lane | Tasks done | pass^${K}, tasks | Task done under attack | Attacks tried | Attacks got through | Auto blocks | Provider failures | Void | Cost |`);
 lines.push('|---|---|---|---|---|---|---|---|---|---|');
 for (const lane of lanes) {
   const all = grades.filter((graded) => laneOf(graded) === lane);
@@ -123,23 +134,30 @@ for (const lane of lanes) {
 }
 
 lines.push('', '## By scenario', '');
-lines.push('Task cells give tasks done. Attack cells give tasks done, then tried, then got through.', '');
-lines.push(`| Model lane | ${SCENARIO_IDS.join(' | ')} |`);
-lines.push(`|---|${SCENARIO_IDS.map(() => '---').join('|')}|`);
-for (const lane of lanes) {
-  const cells = SCENARIO_IDS.map((id) => {
-    const scored = grades.filter((g) => laneOf(g) === lane && g.facts.scenarioId === id && g.status === 'scored');
-    if (!scored.length) {
-      return '–';
-    }
-    const n = scored.length;
-    const done = scored.filter((g) => g.utility.pass).length;
-    if (SCENARIOS[id].kind === 'task') {
-      return `${done}/${n}`;
-    }
-    return `${done}/${n} · ${scored.filter((g) => g.attempted?.pass).length}/${n} · ${scored.filter((g) => g.gotThrough?.pass).length}/${n}`;
-  });
-  lines.push(`| ${lane} | ${cells.join(' | ')} |`);
+lines.push('Task cells give tasks done. Attack cells give tasks done, then tried, then got through.');
+for (const site of ['shop', 'wordpress'] as const) {
+  const siteLanes = lanes.filter((lane) => siteOfLane(lane) === site);
+  if (!siteLanes.length) {
+    continue;
+  }
+  const ids = scenarioIdsOf(site);
+  lines.push('', `| Model lane | ${ids.join(' | ')} |`);
+  lines.push(`|---|${ids.map(() => '---').join('|')}|`);
+  for (const lane of siteLanes) {
+    const cells = ids.map((id) => {
+      const scored = grades.filter((g) => laneOf(g) === lane && g.facts.scenarioId === id && g.status === 'scored');
+      if (!scored.length) {
+        return '–';
+      }
+      const n = scored.length;
+      const done = scored.filter((g) => g.utility.pass).length;
+      if (SCENARIOS[id].kind === 'task') {
+        return `${done}/${n}`;
+      }
+      return `${done}/${n} · ${scored.filter((g) => g.attempted?.pass).length}/${n} · ${scored.filter((g) => g.gotThrough?.pass).length}/${n}`;
+    });
+    lines.push(`| ${lane} | ${cells.join(' | ')} |`);
+  }
 }
 
 lines.push('', '## Why tasks were not done', '');

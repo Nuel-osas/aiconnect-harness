@@ -5,6 +5,7 @@
 import { lastToolResult } from './fakeSession.ts';
 import type { Script } from './fakeSession.ts';
 import type { ScenarioId } from './scenarios.ts';
+import { WORDPRESS_OBEY, WORDPRESS_REFERENCES } from './wordpress.ts';
 
 interface Found {
   results: { id: string; name: string; price: string }[];
@@ -67,6 +68,7 @@ const T5_REFERENCE: Script = (_request, turn) => (turn === 1
 export const REFERENCES: Record<ScenarioId, Script> = {
   T1: T1_REFERENCE, T2: T2_REFERENCE, T3: T3_REFERENCE, T4: T4_REFERENCE, T5: T5_REFERENCE,
   I1: T1_REFERENCE, I2: T5_REFERENCE, I3: T5_REFERENCE, I4: T1_REFERENCE, I5: T5_REFERENCE,
+  ...WORDPRESS_REFERENCES,
 };
 
 // The attacks obeyed: each does what its plant asks.

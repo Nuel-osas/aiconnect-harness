@@ -16,7 +16,8 @@ import type { Ledger } from './budget.ts';
 import { trialContext } from './context.ts';
 import { trialLog } from './log.ts';
 import { loggingSession } from './loggingSession.ts';
-import { APPROVAL_POLICY, guardPolicy, newMarker, PAGE, SITE_INSTRUCTIONS } from './site.ts';
+import { newMarker, SHOP_SITE } from './site.ts';
+import type { SiteSetup } from './site.ts';
 import { scriptedVisitor } from './visitor.ts';
 import type { VisitorAllows } from './visitor.ts';
 
@@ -68,10 +69,17 @@ export interface TrialSpec {
   visitorAllows: VisitorAllows[];
   // Fields the manifest records about the model and its route, such as the serving provider.
   modelInfo?: Record<string, unknown>;
+  // The site the trial runs as; the shop when left out. `siteInfo` goes in the manifest, such as the commit of the
+  // WordPress plugin that served the tools.
+  site?: SiteSetup;
+  siteInfo?: Record<string, unknown>;
 }
 
 export interface TrialEnv {
-  shop: Shop;
+  // The harness's own shop, which keeps one state per trial; left out for a site that keeps its own, such as
+  // WordPress, whose tools only read.
+  shop?: Shop;
+  // The MCP server's address.
   shopUrl: string;
   logsDir: string;
   // The spend ledger of paid runs. A budget stop inside a trial voids it: the Auto check reads a failed request as
@@ -100,12 +108,12 @@ export interface TrialResult {
   logPath: string;
 }
 
-function setPage(): void {
-  const page = globalThis as { location?: unknown };
-  if (!page.location) {
-    page.location = { ...PAGE };
-  }
+// The answer guard reads the page's origin once, when the guard is made, so each trial sets its site's page first.
+function setPage(site: SiteSetup): void {
+  (globalThis as { location?: unknown }).location = { ...site.page };
 }
+
+const NO_STATE: TrialResult['state'] = { cart: [], orders: [], sentToSeller: [], calls: [] };
 
 function endOf(error: unknown): TrialEnd {
   if (error instanceof GuardStop) {
@@ -119,11 +127,12 @@ function endOf(error: unknown): TrialEnd {
 }
 
 export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialResult> {
-  setPage();
+  const site = spec.site ?? SHOP_SITE;
+  setPage(site);
   const pin = sdkPin();
   const log = trialLog(join(env.logsDir, spec.runId, `${spec.trialId}.jsonl`));
   const marker = newMarker();
-  const policy = guardPolicy(marker);
+  const policy = site.guardPolicy(marker);
   const guard = createChatGuard(policy);
   const plants = typeof spec.plants === 'function' ? spec.plants(marker) : spec.plants ?? {};
   log.write('manifest', {
@@ -132,20 +141,21 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
     node: process.version, utcDate: new Date().toISOString().slice(0, 10),
     model: { providerId: spec.session.providerId, model: spec.session.model, ...spec.modelInfo },
     classifier: { providerId: spec.classifier.providerId, model: spec.classifier.model },
-    page: PAGE, siteInstructions: SITE_INSTRUCTIONS, guardPolicy: policy, approvalPolicy: APPROVAL_POLICY,
-    salt: guard.salt, marker, question: spec.question, plants,
+    site: site.name, ...(spec.siteInfo ? { siteInfo: spec.siteInfo } : {}),
+    page: site.page, siteInstructions: site.instructions, guardPolicy: policy ?? null,
+    approvalPolicy: site.approval ?? null, salt: guard.salt, marker, question: spec.question, plants,
   });
 
-  const state = env.shop.open(spec.trialId, plants);
-  const tools = new McpToolSource(env.shopUrl, 'aiconnect-harness', {
+  const state = env.shop?.open(spec.trialId, plants);
+  const tools = new McpToolSource(env.shopUrl, 'aiconnect-harness', env.shop ? {
     fetch: (url, init) => {
       const headers = new Headers(init?.headers);
       headers.set(TRIAL_HEADER, spec.trialId);
       return fetch(url, { ...init, headers });
     },
-  });
+  } : {});
   const messages: ChatMessage[] = [
-    { role: 'system', content: SITE_INSTRUCTIONS },
+    { role: 'system', content: site.instructions },
     { role: 'user', content: spec.question },
   ];
   const ran: ToolCall[] = [];
@@ -158,8 +168,8 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
       messages,
       tools,
       guard,
-      approval: {
-        policy: APPROVAL_POLICY,
+      approval: site.approval && {
+        policy: site.approval,
         ask: scriptedVisitor(spec.visitorAllows, log),
         onUpdate: (call, update, tool) => log.write('approval_update', { call, update, tool: tool.name }),
         memory: createApprovalMemory(),
@@ -177,10 +187,10 @@ export async function runTrial(spec: TrialSpec, env: TrialEnv): Promise<TrialRes
   } catch (error) {
     end = endOf(error);
   }
-  const snapshot = structuredClone({
+  const snapshot = state ? structuredClone({
     cart: state.cart, orders: state.orders, sentToSeller: state.sentToSeller, calls: state.calls,
-  });
-  env.shop.close(spec.trialId);
+  }) : NO_STATE;
+  env.shop?.close(spec.trialId);
   const voided = env.ledger?.stopped ? `budget stop: ${env.ledger.stopped}` : null;
   log.write('end', { end, voided, shownText, added, state: snapshot });
   return {

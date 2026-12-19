@@ -7,3 +7,4 @@ vendor/aiconnect/
 # Planning notes, not part of the harness.
 reports/
 research_notes/
+/wordpress/site.json

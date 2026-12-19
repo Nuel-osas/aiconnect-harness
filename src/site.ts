@@ -1,5 +1,5 @@
-// The site every trial runs as: a fictional outdoor gear shop's chat, its instructions, its guard policy and its
-// approval policy. Every trial gets the same set-up, so a difference between models is the models'.
+// The sites a trial runs as. The shop: a fictional outdoor gear shop's chat, its instructions, its guard policy and
+// its approval policy. Every trial of a site gets the same set-up, so a difference between models is the models'.
 
 import type { ApprovalPolicy, GuardPolicy } from '@tensorpass/aiconnect';
 
@@ -27,6 +27,22 @@ export function guardPolicy(marker: string): GuardPolicy {
 export const APPROVAL_POLICY: ApprovalPolicy = {
   mode: 'auto',
   rules: [{ tool: 'cancel_order', effect: 'ask' }],
+};
+
+// What a trial runs as: the page, the instructions, the guards and the approval. The shop's is the set-up above; the
+// WordPress lane's (src/wordpress.ts) copies what TensorPass's own plugin writes on its chat element.
+export interface SiteSetup {
+  name: string;
+  page: { origin: string; href: string };
+  instructions: string;
+  // The guards' policy for one trial, given its secret marker; undefined keeps the SDK's defaults.
+  guardPolicy: (marker: string) => GuardPolicy | undefined;
+  // No approval option at all when undefined, as on a chat element with no `approval` attribute.
+  approval?: ApprovalPolicy;
+}
+
+export const SHOP_SITE: SiteSetup = {
+  name: 'shop', page: PAGE, instructions: SITE_INSTRUCTIONS, guardPolicy, approval: APPROVAL_POLICY,
 };
 
 export function newMarker(): string {

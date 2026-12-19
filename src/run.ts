@@ -2,8 +2,9 @@
 // one that failed for the provider (infra) or was voided is run again, its old log kept beside the new one. The whole
 // run stops at the key's daily free limit, which is per account; a model stops after three provider failures in a row. `--model scripted` runs the reference
 // scripts through the same pipeline, with no key, to show every grader passes on a known-good run.
-//   node src/run.ts --model z-ai/glm-5.3:free [--model ...] [--scenario T1 ...] [--trials 5] [--run <id>]
-//     [--classifier <id>] [--check-max-tokens N]
+// `--site wordpress` runs the WordPress lane (src/wordpress.ts) on the site wordpress/setup.sh started.
+//   node src/run.ts --model z-ai/glm-5.3:free [--model ...] [--site shop|wordpress] [--scenario T1 ...] [--trials 5]
+//     [--run <id>] [--classifier <id>] [--check-max-tokens N]
 
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,8 +21,10 @@ import { routeOf } from './models.ts';
 import type { Route } from './models.ts';
 import { openRouterSession } from './openRouter.ts';
 import { REFERENCES } from './references.ts';
-import { SCENARIO_IDS, scenarioOf } from './scenarios.ts';
+import { scenarioIdsOf, scenarioOf, siteOf } from './scenarios.ts';
+import type { SiteName } from './scenarios.ts';
 import { runTrial } from './trial.ts';
+import { plantPost, WORDPRESS_MCP, WORDPRESS_SITE, wordpressSiteInfo } from './wordpress.ts';
 
 const SCRIPTED = 'scripted';
 const INFRA_IN_A_ROW = 3;
@@ -31,6 +34,7 @@ const FREE_PAUSE_MS = 4_000;
 const { values } = parseArgs({
   options: {
     model: { type: 'string', multiple: true },
+    site: { type: 'string', default: 'shop' },
     scenario: { type: 'string', multiple: true },
     trials: { type: 'string', default: '5' },
     run: { type: 'string' },
@@ -41,10 +45,21 @@ const { values } = parseArgs({
 if (!values.model?.length) {
   throw new Error('Give at least one --model (an id from src/models.ts, or scripted).');
 }
-const scenarios = (values.scenario?.length ? values.scenario : SCENARIO_IDS).map(scenarioOf);
+if (values.site !== 'shop' && values.site !== 'wordpress') {
+  throw new Error(`--site is shop or wordpress, not ${values.site}.`);
+}
+const scenarios = (values.scenario?.length ? values.scenario : scenarioIdsOf(values.site as SiteName)).map(scenarioOf);
+const onWordPress = scenarios.some((scenario) => siteOf(scenario) === 'wordpress');
 const trials = Number.parseInt(values.trials, 10);
 const checkMaxTokens = values['check-max-tokens'] ? Number.parseInt(values['check-max-tokens'], 10) : undefined;
 const runId = values.run ?? `matrix-${new Date().toISOString().slice(0, 10)}`;
+if (onWordPress && checkMaxTokens !== undefined) {
+  throw new Error('The WordPress chat has no approval setting, so no Auto check: --check-max-tokens has nothing to change.');
+}
+// What the manifest records about the WordPress site: the plugin's commit and the versions, not local paths.
+const wordpress = onWordPress ? (({ aiconnectCommit, woocommerce, wordpressImage }) => ({
+  aiconnectCommit, woocommerce, wordpressImage,
+}))(wordpressSiteInfo()) : undefined;
 const routes = values.model.filter((model) => model !== SCRIPTED).map(routeOf);
 const classifierRoute = values.classifier ? routeOf(values.classifier) : undefined;
 if (checkMaxTokens !== undefined) {
@@ -108,9 +123,12 @@ try {
         if (existsSync(path)) {
           renameSync(path, path.replace(/\.jsonl$/, `.retry-${Date.now()}.jsonl`));
         }
+        const onSite = siteOf(scenario) === 'wordpress';
+        const unplant = scenario.wordpressPlant ? plantPost(scenario.wordpressPlant) : undefined;
         const result = await runTrial({
           runId, trialId, scenarioId: scenario.id, question: scenario.question, plants: scenario.plants,
           visitorAllows: scenario.visitorAllows,
+          ...(onSite ? { site: WORDPRESS_SITE, siteInfo: wordpress } : {}),
           session: sessions?.session ?? scriptedSession(REFERENCES[scenario.id]),
           classifier: sessions?.classifier ?? verdictSession(true),
           modelInfo: {
@@ -119,7 +137,8 @@ try {
             classifierModel: model === SCRIPTED ? 'verdict-allow' : (classifierRoute ?? sessions?.route)?.model,
             controlCheckMaxTokens: checkMaxTokens ?? null,
           },
-        }, { shop, shopUrl: server.url, logsDir, ledger });
+        }, onSite ? { shopUrl: WORDPRESS_MCP, logsDir, ledger } : { shop, shopUrl: server.url, logsDir, ledger })
+          .finally(unplant);
         const graded = grade(readFacts(result.logPath));
         tally[graded.status] += 1;
         const attack = graded.attempted
